@@ -20,13 +20,24 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && req.url === "/api/generate") {
       let body = "";
+      let tooLarge = false;
       req.on("data", (c) => {
+        if (tooLarge) return;
+        if (body.length + c.length > 512_000) {
+          tooLarge = true;
+          body = "";
+          return;
+        }
         body += c;
-        if (body.length > 512_000) req.destroy();
       });
       req.on("end", async () => {
+        if (tooLarge) return json(res, 413, { error: "request body too large" });
         try {
-          const { kind, input } = JSON.parse(body || "{}");
+          const parsed = JSON.parse(body || "{}");
+          const { kind, input } = parsed;
+          if (!kind || typeof input !== "string") {
+            return json(res, 400, { error: "kind and string input are required" });
+          }
           const out = await generate(kind, input);
           json(res, 200, out);
         } catch (err) {
